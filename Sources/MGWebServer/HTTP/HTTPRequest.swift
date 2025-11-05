@@ -82,26 +82,31 @@ public struct HTTPRequest {
     
     private static func parseMultipartFormData(_ data: Data, boundary: String) -> [String: (filename: String, data: Data)] {
         var files: [String: (filename: String, data: Data)] = [:]
-        let boundaryData = "--\(boundary)".data(using: .utf8)!
-        let boundaryEndData = "--\(boundary)--".data(using: .utf8)!
-        
+
+        guard let boundaryData = "--\(boundary)".data(using: .utf8),
+              let boundaryEndData = "--\(boundary)--".data(using: .utf8),
+              let crlf2Data = "\r\n\r\n".data(using: .utf8) else {
+            print("Failed to encode boundary strings")
+            return files
+        }
+
         var searchRange = data.startIndex..<data.endIndex
-        
+
         while let boundaryRange = data.range(of: boundaryData, options: [], in: searchRange) {
             searchRange = boundaryRange.upperBound..<data.endIndex
-            
+
             if let boundaryEndRange = data.range(of: boundaryEndData, options: [], in: searchRange) {
                 searchRange = boundaryEndRange.upperBound..<data.endIndex
                 break
             }
-            
+
             if let endRange = data.range(of: boundaryData, options: [], in: searchRange) {
                 searchRange = endRange.lowerBound..<data.endIndex
             }
-            
+
             let partRange = boundaryRange.upperBound..<searchRange.lowerBound
             let partData = data[partRange]
-            if let headersEndRange = partData.range(of: "\r\n\r\n".data(using: .utf8)!) {
+            if let headersEndRange = partData.range(of: crlf2Data) {
                 let headersData = partData[..<headersEndRange.lowerBound]
                 let bodyData = partData[headersEndRange.upperBound...]
                 

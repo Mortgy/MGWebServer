@@ -24,9 +24,10 @@ public struct Utils {
                 if addrFamily == UInt8(AF_INET) || addrFamily == UInt8(AF_INET6) {
                     if let name = interface?.ifa_name {
                         let nameString = String(cString: name)
-                        if nameString == "en0" {
+                        if nameString == "en0", let addr = interface?.ifa_addr {
                             var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                            if getnameinfo(interface?.ifa_addr, socklen_t((interface?.ifa_addr.pointee.sa_len)!), &hostname, socklen_t(hostname.count), nil, socklen_t(0), NI_NUMERICHOST) == 0 {
+                            let addrLen = socklen_t(addr.pointee.sa_len)
+                            if getnameinfo(addr, addrLen, &hostname, socklen_t(hostname.count), nil, socklen_t(0), NI_NUMERICHOST) == 0 {
                                 address = String(cString: hostname)
                             }
                         }
@@ -69,13 +70,6 @@ public struct Utils {
         return result
     }
 
-    public static func repeatTask(interval: TimeInterval, task: @escaping () -> Void) {
-        // Execute the task
-        task()
-
-        // Schedule the next execution after the specified interval
-        DispatchQueue.global().asyncAfter(deadline: .now() + interval) {
-            repeatTask(interval: interval, task: task)
-        }
-    }
+    // Note: repeatTask was removed due to memory leak risks.
+    // Use Timer or DispatchSourceTimer for repeating tasks with proper cancellation support.
 }

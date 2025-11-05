@@ -21,8 +21,21 @@ public class BonjourClientManager: NSObject {
     
     public func stopBrowsing() {
         netServiceBrowser?.stop()
+        netServiceBrowser?.delegate = nil
         netServiceBrowser = nil
+
+        // Clear delegates from all discovered services before removing
+        for service in discoveredServices {
+            service.delegate = nil
+        }
         discoveredServices.removeAll()
+
+        // Clear callback to avoid retaining closures
+        servicesCallback = nil
+    }
+
+    deinit {
+        stopBrowsing()
     }
     
     private func updateDiscoveredServices() {
@@ -51,6 +64,7 @@ extension BonjourClientManager: NetServiceBrowserDelegate {
     public func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
         print("Service removed: \(service)")
         if let index = discoveredServices.firstIndex(of: service) {
+            service.delegate = nil // Clear delegate before removing
             discoveredServices.remove(at: index)
             updateDiscoveredServices()
         }

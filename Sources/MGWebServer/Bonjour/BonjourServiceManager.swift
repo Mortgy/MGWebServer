@@ -42,7 +42,12 @@ public class BonjourServiceManager: NSObject {
     
     public func stop() {
         netService?.stop()
+        netService?.delegate = nil
         netService = nil
+    }
+
+    deinit {
+        stop()
     }
 }
 
