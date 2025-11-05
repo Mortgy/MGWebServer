@@ -41,8 +41,13 @@ public class AudioPlaybackManager {
     public func stopAudioPlayback() {
         guard enableAudioPlayback else { return }
         audioPlayer?.stop()
+        audioPlayer = nil
     }
-    
+
+    deinit {
+        stopAudioPlayback()
+    }
+
     private func setupAudioSession() {
         guard enableAudioPlayback else { return }
         

@@ -49,6 +49,20 @@ public class MGWebServer: NSObject {
         #endif
     }
 
+    deinit {
+        // Clean up all resources to prevent memory leaks
+        stop()
+
+        #if canImport(UIKit)
+            NotificationCenter.default.removeObserver(self, name: UIApplication.didEnterBackgroundNotification, object: nil)
+            NotificationCenter.default.removeObserver(self, name: UIApplication.willEnterForegroundNotification, object: nil)
+        #endif
+
+        // Invalidate URL session
+        backgroundURLSession?.invalidateAndCancel()
+        backgroundURLSession = nil
+    }
+
     public func start() {
         routeManager.addRoute(path: "/ping") { _ in
             HTTPResponse(statusCode: 200, headers: ["Content-Type": "text/plain"], body: "Pong".data(using: .utf8))
@@ -86,6 +100,11 @@ public class MGWebServer: NSObject {
                 audioPlaybackManager.stopAudioPlayback()
             #endif
         }
+
+        // Invalidate URL session to release resources
+        backgroundURLSession?.invalidateAndCancel()
+        backgroundURLSession = nil
+
         isRunning = false
     }
 
@@ -108,7 +127,11 @@ public class MGWebServer: NSObject {
     private func startListener() {
         do {
             let parameters = NWParameters.tcp
-            listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: configuration.port)!)
+            guard let port = NWEndpoint.Port(rawValue: configuration.port) else {
+                print("Invalid port number: \(configuration.port)")
+                return
+            }
+            listener = try NWListener(using: parameters, on: port)
             listener?.stateUpdateHandler = { [weak self] newState in
                 switch newState {
                 case .ready:

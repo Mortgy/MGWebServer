@@ -12,6 +12,13 @@ class RequestHandler {
     private let routeManager: RouteManager
     private weak var server: MGWebServer?
 
+    // Maximum request size: 10 MB to prevent memory exhaustion
+    private let maxRequestSize: Int = 10 * 1024 * 1024
+
+    // Track accumulated data per connection to enforce size limits
+    private var connectionDataMap: [ObjectIdentifier: Data] = [:]
+    private let mapQueue = DispatchQueue(label: "com.mgwebserver.requesthandler.map")
+
     init(routeManager: RouteManager, server: MGWebServer) {
         self.routeManager = routeManager
         self.server = server
@@ -25,6 +32,7 @@ class RequestHandler {
                 self?.receive(on: connection)
             case let .failed(error):
                 print("Client connection failed: \(error)")
+                self?.cleanupConnection(connection)
                 connection.cancel()
             default:
                 break
@@ -33,16 +41,51 @@ class RequestHandler {
         connection.start(queue: .main)
     }
 
-    private func receive(on connection: NWConnection) {
+    private func receive(on connection: NWConnection, accumulatedData: Data = Data()) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+            guard let self = self else { return }
+
+            var newAccumulatedData = accumulatedData
+
             if let data = data, !data.isEmpty {
-                self?.handleRequest(data: data, on: connection)
+                newAccumulatedData.append(data)
+
+                // Check if request size exceeds maximum
+                if newAccumulatedData.count > self.maxRequestSize {
+                    print("Request too large: \(newAccumulatedData.count) bytes")
+                    let response = HTTPResponse(
+                        statusCode: 413,
+                        headers: ["Content-Type": "text/plain"],
+                        body: "Request Entity Too Large".data(using: .utf8)
+                    )
+                    connection.send(content: response.buildResponse(), completion: .contentProcessed({ _ in
+                        self.cleanupConnection(connection)
+                        connection.cancel()
+                    }))
+                    return
+                }
             }
+
             if isComplete || error != nil {
-                connection.cancel()
+                if !newAccumulatedData.isEmpty {
+                    self.handleRequest(data: newAccumulatedData, on: connection)
+                } else {
+                    self.cleanupConnection(connection)
+                    connection.cancel()
+                }
             } else {
-                self?.receive(on: connection)
+                // Dispatch next receive to avoid stack overflow from deep recursion
+                DispatchQueue.main.async {
+                    self.receive(on: connection, accumulatedData: newAccumulatedData)
+                }
             }
+        }
+    }
+
+    private func cleanupConnection(_ connection: NWConnection) {
+        let connectionID = ObjectIdentifier(connection)
+        mapQueue.async { [weak self] in
+            self?.connectionDataMap.removeValue(forKey: connectionID)
         }
     }
 
@@ -53,15 +96,17 @@ class RequestHandler {
                 headers: ["Content-Type": "text/plain"],
                 body: "Bad Request".data(using: .utf8)
             )
-            connection.send(content: response.buildResponse(), completion: .contentProcessed({ _ in
+            connection.send(content: response.buildResponse(), completion: .contentProcessed({ [weak self] _ in
+                self?.cleanupConnection(connection)
                 connection.cancel()
             }))
             return
         }
 
         // Use the asynchronous `handleRequest` function from RouteManager
-        routeManager.handleRequest(request) { response in
+        routeManager.handleRequest(request) { [weak self] response in
             connection.send(content: response.buildResponse(), completion: .contentProcessed({ _ in
+                self?.cleanupConnection(connection)
                 connection.cancel()
             }))
         }
